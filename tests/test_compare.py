@@ -1,5 +1,7 @@
 """Tests for comparison and regression detection."""
 
+import math
+
 import pytest
 
 from canary.collect.metrics import (
@@ -9,7 +11,7 @@ from canary.collect.metrics import (
     StabilityMetrics,
     StepTimeStats,
 )
-from canary.compare.stats import CheckStatus, compare_to_baseline, _compute_pct_change
+from canary.compare.stats import CheckStatus, _compute_pct_change, compare_to_baseline
 from canary.compare.thresholds import DEFAULT_THRESHOLDS, Thresholds
 
 
@@ -105,6 +107,63 @@ class TestCompareToBaseline:
         assert report.passed is False
         failed_names = [c.name for c in report.failed_checks]
         assert "step_time_mean" in failed_names
+
+    @pytest.mark.parametrize(
+        "baseline_mean,limit,entered",
+        [
+            (0.1, 10.0, 0.11),  # 0.1 * 1.1 and 0.11 differ by one float.
+            (0.5, 10.0, 0.55),
+            (0.5, 8.0, 0.54),
+            (0.009, 10.0, 0.0099),
+            (0.5, 0.11, 0.50055),
+            (0.009, 0.11, 0.0090099),
+            (5e-7, 0.11, 5.0055e-7),
+            (500000.0, 0.11, 500550.0),
+            (0.015, 1.5, 0.015225),  # Two floats above the computed boundary.
+            (0.2, 5.0, 0.21),
+            (0.4, 15.0, 0.46),
+        ],
+    )
+    @pytest.mark.parametrize("compatible", [True, False])
+    def test_step_time_inclusive_limit(self, baseline_mean, limit, entered, compatible):
+        baseline = make_metrics(step_time_mean=baseline_mean, gpu_name="GPU A")
+        thresholds = Thresholds(max_step_time_increase_pct=limit)
+        computed = baseline_mean * (1.0 + limit / 100.0)
+        for mean, exceeded in [
+            (entered, False),
+            (computed, False),
+            (entered - baseline_mean * 1e-12, False),
+            (entered + baseline_mean * 1e-12, True),
+        ]:
+            current = make_metrics(step_time_mean=mean, gpu_name="GPU A" if compatible else "GPU B")
+            report = compare_to_baseline(current, baseline, thresholds)
+            step = next(c for c in report.checks if c.name == "step_time_mean")
+
+            expected = CheckStatus.PASS
+            if exceeded:
+                expected = CheckStatus.FAIL if compatible else CheckStatus.WARN
+            assert step.status == expected, mean
+            assert report.passed == (not exceeded or not compatible)
+            assert step.delta == mean - baseline_mean
+            assert step.delta_pct == _compute_pct_change(baseline_mean, mean)
+
+    @pytest.mark.parametrize(
+        "limit,mean,expected",
+        [
+            (0.0, 0.5, CheckStatus.PASS),
+            (0.0, math.nextafter(0.5, math.inf), CheckStatus.FAIL),
+            (10.0, 0.55 + 2 * math.ulp(0.55), CheckStatus.PASS),
+            (10.0, 0.55 + 3 * math.ulp(0.55), CheckStatus.FAIL),
+        ],
+    )
+    def test_step_time_roundoff_is_bounded(self, limit, mean, expected):
+        report = compare_to_baseline(
+            make_metrics(step_time_mean=mean),
+            make_metrics(step_time_mean=0.5),
+            Thresholds(max_step_time_increase_pct=limit),
+        )
+        step = next(c for c in report.checks if c.name == "step_time_mean")
+        assert step.status == expected
 
     def test_step_time_within_threshold_passes(self):
         """Test that small step time increase passes."""

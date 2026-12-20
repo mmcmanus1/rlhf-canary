@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import sys
 from enum import Enum
 
 from pydantic import BaseModel
@@ -225,8 +227,17 @@ def _check_step_time(
     delta = current_mean - baseline_mean
     delta_pct = _compute_pct_change(baseline_mean, current_mean)
 
+    limit = thresholds.max_step_time_increase_pct
+    exceeds_limit = delta_pct > limit
+    if exceeds_limit and baseline_mean > 0 and limit > 0 and math.isfinite(delta_pct):
+        # Subtracting nearly equal means magnifies roundoff in the percentage.
+        # Allow two machine epsilons at the scale of the times themselves.
+        # Keep a zero limit strict and the reported percentage unmodified.
+        boundary = baseline_mean * (1.0 + limit / 100.0)
+        exceeds_limit = not math.isclose(current_mean, boundary, rel_tol=2 * sys.float_info.epsilon)
+
     # Only fail if environments are compatible
-    if delta_pct > thresholds.max_step_time_increase_pct:
+    if exceeds_limit:
         status = CheckStatus.FAIL if env_compatible else CheckStatus.WARN
         return Check(
             name="step_time_mean",
