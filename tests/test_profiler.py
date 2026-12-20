@@ -1,7 +1,5 @@
 """Tests for PyTorch profiler integration."""
 
-import pytest
-
 from canary.collect.profiler import (
     ProfilerCallback,
     ProfilerConfig,
@@ -128,9 +126,9 @@ class TestProfilerTrainerCallback:
 
         assert callback.get_summary() is None
 
-    def test_on_step_begin_starts_profiling(self):
+    def test_on_step_begin_starts_profiling(self, tmp_path):
         """Test that profiling starts at the configured step."""
-        config = ProfilerConfig(enabled=True, start_step=5, num_steps=3)
+        config = ProfilerConfig(enabled=True, start_step=5, num_steps=3, output_dir=str(tmp_path))
         callback = ProfilerTrainerCallback(config, "test_run")
 
         class MockState:
@@ -147,8 +145,13 @@ class TestProfilerTrainerCallback:
 
         # At start_step - should start
         MockState.global_step = 5
-        callback.on_step_begin(Mock(), MockState(), Mock())
-        assert callback._profiling_started is True
+        try:
+            callback.on_step_begin(Mock(), MockState(), Mock())
+            assert callback._profiling_started is True
+        finally:
+            # Close the real CPU profiler before PyTorch tears down its callbacks.
+            callback.on_train_end(Mock(), MockState(), Mock())
+        assert callback._profiling_stopped is True
 
     def test_profiling_stops_after_num_steps(self):
         """Test that profiling stops after configured number of steps.
