@@ -142,6 +142,25 @@ def summarize_step_times(step_times: list[float], warmup: int = 10) -> StepTimeS
     )
 
 
+def detect_loss_divergence(loss_values: list[float], min_points: int = 6) -> bool:
+    """Return True if late losses are much worse than early losses.
+
+    Trainers log every few steps, so a 100-step run may have only about 10
+    readings. Runs with up to 20 readings compare the first and last thirds;
+    longer runs compare the first and last 10 readings.
+    """
+    n = len(loss_values)
+    if n < max(min_points, 3):
+        return False
+    window = 10 if n > 20 else n // 3
+    early_avg = statistics.mean(loss_values[:window])
+    late_avg = statistics.mean(loss_values[-window:])
+    if early_avg >= 0:
+        return late_avg > early_avg * 1.5
+    # Negative losses (e.g. PPO policy loss): larger magnitude means divergence
+    return late_avg < early_avg * 1.5
+
+
 class CanaryCallback(TrainerCallback):
     """Callback to collect metrics during training for canary analysis.
 
@@ -386,18 +405,7 @@ class CanaryCallback(TrainerCallback):
         if self.loss_values:
             final_loss = self.loss_values[-1]
 
-        # Detect loss divergence (loss increasing significantly over time)
-        loss_diverged = False
-        if len(self.loss_values) > 20:
-            early_avg = statistics.mean(self.loss_values[:10])
-            late_avg = statistics.mean(self.loss_values[-10:])
-            # Handle negative losses: check if loss magnitude increased significantly
-            if early_avg >= 0:
-                # Positive losses: late > early * 1.5 means divergence
-                loss_diverged = late_avg > early_avg * 1.5
-            else:
-                # Negative losses: more negative (larger magnitude) means divergence
-                loss_diverged = late_avg < early_avg * 1.5
+        loss_diverged = detect_loss_divergence(self.loss_values)
 
         return StabilityMetrics(
             nan_steps=self.nan_steps,

@@ -32,13 +32,39 @@ Regression detection for RLHF/finetuning pipelines. Automatically catch performa
 - **CI/CD integration**: GitHub Actions workflow with PR gating
 - **Flexible configuration**: YAML-based configs for smoke, perf, and nightly tests
 
+## Example: catching a bad run
+
+Three 100-step DPO runs of `configs/dpo_smoke.yaml` (pythia-70m, Apple M4 Pro),
+compared with `--threshold-tier smoke`:
+
+| Run | Learning rate | Final loss | Result |
+|-----|---------------|------------|--------|
+| Baseline | 5e-5 | 0.698 | - |
+| Unchanged repeat | 5e-5 | 0.696 | PASS |
+| Learning rate 200x higher | 1e-2 | 8.71 | **FAIL** |
+
+An earlier version passed a run like the third one, even though its loss reached 136.
+The divergence check needed more than 20 loss readings, but a 100-step run logs
+about 10, and a large jump in final loss only produced a warning. Short runs are now
+checked, and a final loss more than 200% above baseline fails.
+Metrics are in [`docs/results`](docs/results).
+
+Limits:
+
+- The divergence check compares early and late loss, so it can miss a run that blows
+  up before the first few readings. It missed the third run above; the comparison
+  with the baseline's final loss caught it.
+- Memory and GPU utilization are only measured on NVIDIA GPUs. Step times on the Mac
+  varied too much to use as speed results.
+- PPO was not run as part of this check.
+
 ## Quick Start
 
 ### Installation
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/rlhf-canary.git
+git clone https://github.com/mmcmanus1/rlhf-canary.git
 cd rlhf-canary
 
 # Install with pip

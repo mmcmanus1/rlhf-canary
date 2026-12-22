@@ -1,0 +1,81 @@
+{
+  "run_id": "dpo_smoke_1797908854_1cb3c22d",
+  "timestamp": "2026-12-21T22:08:08.249383",
+  "duration_seconds": 30.367074012756348,
+  "env": {
+    "python_version": "3.11.14",
+    "torch_version": "2.16.0",
+    "cuda_available": false,
+    "cuda_version": null,
+    "gpu_name": null,
+    "gpu_count": 0,
+    "gpu_memory_gb": null,
+    "platform": "Darwin",
+    "platform_version": "25.6.0",
+    "transformers_version": "4.44.2",
+    "trl_version": "0.11.4",
+    "fingerprint_hash": "434d75f6"
+  },
+  "config": {
+    "model_name": "EleutherAI/pythia-70m",
+    "max_steps": 100,
+    "batch_size": 2,
+    "gradient_accumulation_steps": 4,
+    "max_length": 256,
+    "learning_rate": 0.01,
+    "beta": 0.1,
+    "dataset_name": "Anthropic/hh-rlhf",
+    "dataset_size": 512,
+    "seed": 42
+  },
+  "perf": {
+    "step_time": {
+      "count": 90,
+      "mean": 0.2958442237642076,
+      "median": 0.2924630641937256,
+      "p50": 0.2922019958496094,
+      "p95": 0.32761383056640625,
+      "p99": 0.3347048759460449,
+      "min": 0.25221991539001465,
+      "max": 0.4136829376220703,
+      "std": 0.022800717030344027
+    },
+    "approx_tokens_per_sec": 13845.124126082566,
+    "max_mem_mb": 0.0,
+    "gpu_utilization_avg": null,
+    "dataloader_wait_pct": 0.5925978502756809
+  },
+  "stability": {
+    "nan_steps": 0,
+    "inf_steps": 0,
+    "loss_values": [
+      2.987,
+      19.9386,
+      12.276,
+      5.8455,
+      8.8642,
+      8.4293,
+      8.4838,
+      8.1651,
+      6.8256,
+      5.2602,
+      8.707525577545166
+    ],
+    "grad_norm_values": [
+      183601.046875,
+      18.13423728942871,
+      74.50875091552734,
+      72.2310562133789,
+      950.2117919921875,
+      1069.1123046875,
+      5026.1591796875,
+      1517.416259765625,
+      294.6402893066406,
+      7012.6044921875
+    ],
+    "final_loss": 8.707525577545166,
+    "loss_diverged": false
+  },
+  "profiler": null,
+  "status": "completed"
+}

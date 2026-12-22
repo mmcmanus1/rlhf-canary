@@ -397,13 +397,16 @@ def _check_final_loss(
     delta_pct = _compute_pct_change(baseline_loss, current_loss)
 
     if delta_pct > thresholds.max_loss_increase_pct:
+        failed = delta_pct > thresholds.fail_loss_increase_pct
+        limit = thresholds.fail_loss_increase_pct if failed else thresholds.max_loss_increase_pct
         return Check(
             name="final_loss",
-            status=CheckStatus.WARN,  # Warn only, as loss can vary
-            message=f"Final loss increased by {delta_pct:.1f}% (threshold: {thresholds.max_loss_increase_pct}%)",
+            # Loss varies between runs, so only a very large increase fails
+            status=CheckStatus.FAIL if failed else CheckStatus.WARN,
+            message=f"Final loss increased by {delta_pct:.1f}% (threshold: {limit}%)",
             baseline_value=baseline_loss,
             current_value=current_loss,
-            threshold=thresholds.max_loss_increase_pct,
+            threshold=limit,
             delta=delta,
             delta_pct=delta_pct,
         )

@@ -102,7 +102,12 @@ class LocalRunner(BaseRunner):
         logger.info("Loading model...")
         # Determine compute dtype for consistent usage across model and training
         use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
-        compute_dtype = torch.bfloat16 if use_bf16 else torch.float16
+        if use_bf16:
+            compute_dtype = torch.bfloat16
+        elif torch.cuda.is_available():
+            compute_dtype = torch.float16
+        else:
+            compute_dtype = torch.float32  # half precision is unreliable on CPU/MPS
 
         model_kwargs: dict[str, Any] = {
             "device_map": "auto",
@@ -215,7 +220,7 @@ class LocalRunner(BaseRunner):
             ref_model=None,  # DPOTrainer creates ref model internally
             args=training_args,
             train_dataset=dataset,
-            processing_class=tokenizer,  # renamed from tokenizer in TRL 0.26+
+            tokenizer=tokenizer,  # processing_class in newer TRL; we pin 0.11.4
             peft_config=peft_config,
             callbacks=callbacks,
         )
@@ -277,7 +282,6 @@ class LocalRunner(BaseRunner):
         from transformers import (
             AutoModelForCausalLM,
             AutoTokenizer,
-            TrainingArguments,
         )
         from trl import SFTConfig, SFTTrainer
 
@@ -292,7 +296,12 @@ class LocalRunner(BaseRunner):
         logger.info("Loading model...")
         # Determine compute dtype for consistent usage across model and training
         use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
-        compute_dtype = torch.bfloat16 if use_bf16 else torch.float16
+        if use_bf16:
+            compute_dtype = torch.bfloat16
+        elif torch.cuda.is_available():
+            compute_dtype = torch.float16
+        else:
+            compute_dtype = torch.float32  # half precision is unreliable on CPU/MPS
 
         model_kwargs: dict[str, Any] = {
             "device_map": "auto",
@@ -343,14 +352,15 @@ class LocalRunner(BaseRunner):
                 task_type="CAUSAL_LM",
             )
 
-        # Training arguments (use SFTConfig for TRL 0.26+ compatibility)
+        # Training arguments (SFTConfig as of the pinned TRL 0.11.4)
         training_args = SFTConfig(
             output_dir=str(output_dir / "checkpoints"),
             per_device_train_batch_size=self.config.batch_size,
             gradient_accumulation_steps=self.config.gradient_accumulation_steps,
             num_train_epochs=1,
             max_steps=self.config.max_steps,
-            max_length=self.config.max_length,  # moved from SFTTrainer param in TRL 0.26+
+            max_seq_length=self.config.max_length,  # max_length in newer TRL; we pin 0.11.4
+            dataset_text_field="text",
             logging_steps=10,
             save_strategy="no",  # Don't save checkpoints in canary
             bf16=use_bf16,
@@ -384,7 +394,7 @@ class LocalRunner(BaseRunner):
             model=model,
             args=training_args,
             train_dataset=dataset,
-            processing_class=tokenizer,  # renamed from tokenizer in TRL 0.26+
+            tokenizer=tokenizer,  # processing_class in newer TRL; we pin 0.11.4
             peft_config=peft_config,
             callbacks=callbacks,
         )
@@ -466,7 +476,12 @@ class LocalRunner(BaseRunner):
         logger.info("Loading model with value head...")
         # Determine compute dtype
         use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
-        compute_dtype = torch.bfloat16 if use_bf16 else torch.float16
+        if use_bf16:
+            compute_dtype = torch.bfloat16
+        elif torch.cuda.is_available():
+            compute_dtype = torch.float16
+        else:
+            compute_dtype = torch.float32  # half precision is unreliable on CPU/MPS
 
         model_kwargs: dict[str, Any] = {
             "torch_dtype": compute_dtype,
@@ -669,6 +684,7 @@ class LocalRunner(BaseRunner):
             PerformanceMetrics,
             RunConfig,
             StabilityMetrics,
+            detect_loss_divergence,
             summarize_step_times,
         )
 
@@ -684,18 +700,9 @@ class LocalRunner(BaseRunner):
             )
             tokens_per_sec = tokens_per_step / step_stats.mean
 
-        # Detect loss divergence
-        loss_diverged = False
-        if len(loss_values) > 20:
-            early_avg = sum(loss_values[:10]) / 10
-            late_avg = sum(loss_values[-10:]) / 10
-            # Handle negative losses: check if loss magnitude increased significantly
-            if early_avg >= 0:
-                # Positive losses: late > early * 1.5 means divergence
-                loss_diverged = late_avg > early_avg * 1.5
-            else:
-                # Negative losses: more negative (larger magnitude) means divergence
-                loss_diverged = late_avg < early_avg * 1.5
+        # loss_values mixes several PPO loss terms per step, so short runs are too
+        # noisy to judge; require more readings than for SFT/DPO.
+        loss_diverged = detect_loss_divergence(loss_values, min_points=21)
 
         env = get_env_fingerprint()
 

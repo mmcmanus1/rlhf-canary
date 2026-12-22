@@ -18,6 +18,7 @@ class Thresholds(BaseModel):
     nan_steps_allowed: int = 0  # Fail if any NaN steps
     inf_steps_allowed: int = 0  # Fail if any Inf steps
     max_loss_increase_pct: float = 50.0  # Warn if final loss > 50% higher
+    fail_loss_increase_pct: float = 200.0  # Fail if final loss > 200% higher (3x)
 
     # Statistical significance
     min_step_count: int = 20  # Minimum steps required for valid comparison
